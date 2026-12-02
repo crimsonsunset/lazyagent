@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -104,37 +105,77 @@ func (c *SessionCache) worktrees(cwds []string) map[string]worktreeInfo {
 	return result
 }
 
-// touched returns touchedBranches, re-reading conversation-search.db only when
-// its WAL (or the db itself) has changed since the last good read. A failed
-// read keeps the last good map and is retried on the next call.
-func (c *SessionCache) touched() map[string][]string {
-	var mtime time.Time
-	var size int64
+// touchedStamp fingerprints every touched-branch source (conversation-search.db
+// and its WAL, and the hook's two maps) by mtime and size.
+func touchedStamp() string {
+	var stamp string
 	if path := searchDBPath(); path != "" {
-		mtime, size = walStats(path)
+		mtime, size := walStats(path)
+		stamp = fmt.Sprintf("%d:%d", mtime.UnixNano(), size)
 	}
+	for _, name := range []string{branchesFile, placesFile} {
+		if info, err := os.Stat(hookMapPath(name)); err == nil {
+			stamp += fmt.Sprintf("|%d:%d", info.ModTime().UnixNano(), info.Size())
+		} else {
+			stamp += "|-"
+		}
+	}
+	return stamp
+}
+
+// loadTouchedSources re-reads each branch source independently. A source that
+// fails keeps its last good map; a source that never loaded successfully
+// contributes nothing until it reads cleanly once.
+func (c *SessionCache) loadTouchedSources() touchedSources {
+	fromDB, dbErr := touchedBranches()
+	fromHook, hookErr := readHookMap(hookMapPath(branchesFile))
+	places, placesErr := readHookMap(hookMapPath(placesFile))
+
 	c.mu.Lock()
-	isFresh := c.touchedLoaded && mtime.Equal(c.touchedMtime) && size == c.touchedSize
-	cached := c.touchedByID
+	defer c.mu.Unlock()
+	if dbErr == nil {
+		c.touchedFromDB, c.touchedDBHave = fromDB, true
+	} else if !c.touchedDBHave {
+		c.touchedFromDB = nil
+	}
+	if hookErr == nil {
+		c.touchedHookBr, c.touchedHookBrHave = fromHook, true
+	} else if !c.touchedHookBrHave {
+		c.touchedHookBr = nil
+	}
+	if placesErr == nil {
+		c.touchedHookPl, c.touchedHookPlHave = places, true
+	} else if !c.touchedHookPlHave {
+		c.touchedHookPl = nil
+	}
+	return mergeTouchedSources(c.touchedFromDB, c.touchedHookBr, c.touchedHookPl)
+}
+
+// touched returns merged touched sources, re-reading only when a source file
+// changed since the last successful refresh.
+func (c *SessionCache) touched() touchedSources {
+	stamp := touchedStamp()
+	c.mu.Lock()
+	isFresh := c.touchedLoaded && stamp == c.touchedStamp
+	cached := c.touchedSrc
 	c.mu.Unlock()
 	if isFresh {
 		return cached
 	}
-	result, err := touchedBranches()
-	if err != nil {
-		return cached
-	}
+	result := c.loadTouchedSources()
 	c.mu.Lock()
-	c.touchedByID, c.touchedMtime, c.touchedSize, c.touchedLoaded = result, mtime, size, true
+	c.touchedSrc, c.touchedStamp, c.touchedLoaded = result, stamp, true
 	c.mu.Unlock()
 	return result
 }
 
 // applyGitMeta sets each session's branch, worktree and touched branches from
-// git and conversation-search.db, independently of the chat caches, so a
-// checkout switch or a new touched branch shows up without a new message.
-// Changed sessions are replaced by updated copies (also stored back in the
-// cache), never mutated, since the manager may hold the old pointers.
+// git, conversation-search.db and the chat-places hook maps, independently of
+// the chat caches, so a checkout switch or a new touched branch shows up
+// without a new message. A chat the hook has places but no branches for gets
+// those checkouts' current branches. Changed sessions are replaced by updated
+// copies (also stored back in the cache), never mutated, since the manager may
+// hold the old pointers.
 func applyGitMeta(cache *SessionCache, sessions []*model.Session) []*model.Session {
 	touched := cache.touched()
 	var cwds []string
@@ -142,11 +183,16 @@ func applyGitMeta(cache *SessionCache, sessions []*model.Session) []*model.Sessi
 		if s.CWD != "" {
 			cwds = append(cwds, s.CWD)
 		}
+		cwds = append(cwds, touched.places[s.SessionID]...)
 	}
 	git := cache.worktrees(cwds)
 	for i, s := range sessions {
 		wt := git[s.CWD]
-		others := otherBranches(touched[s.SessionID], wt.branch)
+		branches := slices.Clone(touched.branches[s.SessionID])
+		for _, place := range touched.places[s.SessionID] {
+			branches = appendUnique(branches, git[place].branch)
+		}
+		others := otherBranches(branches, wt.branch)
 		isUnchanged := s.GitBranch == wt.branch && s.IsWorktree == wt.isWorktree &&
 			s.MainRepo == wt.mainRepo && slices.Equal(s.TouchedBranches, others)
 		if isUnchanged {

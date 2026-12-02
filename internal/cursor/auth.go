@@ -7,11 +7,13 @@ import (
 )
 
 // ReadAuth returns Cursor's locally-stored OAuth access token, read from
-// state.vscdb's ItemTable.
+// state.vscdb's ItemTable and decrypted when Cursor wrapped it in safe storage
+// (see decodeAccessToken).
 //
 // ok is false (with a nil error) when Cursor simply isn't installed or the user
 // isn't logged in — no database, or no cursorAuth/accessToken entry. Real failures
-// (DB open/query errors) are returned as err so callers can surface them.
+// (DB open/query errors, a keychain or decrypt failure) are returned as err so
+// callers can surface them.
 func ReadAuth() (accessToken string, ok bool, err error) {
 	path := stateDBPath()
 	if path == "" {
@@ -27,9 +29,13 @@ func ReadAuth() (accessToken string, ok bool, err error) {
 	}
 	defer db.Close()
 
-	accessToken = readItemValue(db, "cursorAuth/accessToken")
-	if accessToken == "" {
+	stored := readItemValue(db, "cursorAuth/accessToken")
+	if stored == "" {
 		return "", false, nil
+	}
+	accessToken, err = decodeAccessToken(stored)
+	if err != nil {
+		return "", false, err
 	}
 	return accessToken, true, nil
 }

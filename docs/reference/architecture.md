@@ -72,6 +72,8 @@ OpenCode and Kilo share the `internal/opencodefamily` parser because their local
 
 Cursor reads conversation headers from the inline composer list or, when it is empty, absent, or null, from `composerConvHeaders` chunks. Chunks are fetched with one indexed key-range query. If a chunk is missing or unreadable, the readable prefix still supplies messages and activity state; the partial session is not cached and is retried on the next poll.
 
+On Molten, Cursor touched branches merge `conversation-search.db` with the cursor-config hook's `~/.cursor/chat-branches.json` and `chat-places.json` (`internal/cursor/places.go`), re-read when any of them changes. The limits token is decrypted from Electron safe storage via the macOS keychain (`internal/cursor/safestorage.go`).
+
 ### `internal/ui`, `internal/tray`, `internal/api`
 
 The three interfaces consume a `SessionManager`, which coordinates discovery,
