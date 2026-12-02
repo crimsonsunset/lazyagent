@@ -177,7 +177,8 @@ func (p *KiloProvider) WatchDirs() []string {
 	return nil
 }
 
-// CursorProvider discovers Cursor sessions from store.db files.
+// CursorProvider discovers Cursor sessions from the Molten agent-host daemon
+// (state.vscdb on pre-Molten builds) and ~/.cursor/chats.
 type CursorProvider struct {
 	cache *cursor.SessionCache
 }
@@ -209,10 +210,14 @@ func (p *CursorProvider) SaveCaches(dir string) error {
 
 func (p *CursorProvider) UseWatcher() bool { return false }
 
-// RefreshInterval is 1s so a chat change reaches the API within about a second
-// of the database write. A cycle with no change costs a WAL stat (#114).
+// RefreshInterval is 1s so a chat change reaches the API within about a second.
+// On Molten a cycle is one to four ~10ms daemon calls; on state.vscdb a cycle
+// with no change costs a WAL stat (#114).
 func (p *CursorProvider) RefreshInterval() time.Duration { return time.Second }
 func (p *CursorProvider) WatchDirs() []string {
+	if d := cursor.DaemonSessionsDir(); d != "" {
+		return []string{d}
+	}
 	if d := cursor.StateDBDir(); d != "" {
 		return []string{d}
 	}

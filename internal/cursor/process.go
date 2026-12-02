@@ -80,18 +80,35 @@ func StateDBDir() string {
 // from config.json "discovery.log_timings" at startup (core.ApplyDiscovery).
 var LogTimings bool
 
-// DiscoverSessions discovers recent Cursor sessions: IDE chats from state.vscdb
-// and CLI sessions from ~/.cursor/chats. With LogTimings on, it logs the IDE
-// read, the CLI read and the git lookups made by either, with the total.
+// DiscoverSessions discovers recent Cursor sessions: IDE chats from the Molten
+// agent-host daemon when its socket exists (state.vscdb on older Cursor builds)
+// and CLI sessions from ~/.cursor/chats, minus any id already listed as an IDE
+// chat. With LogTimings on, it logs the IDE read, the CLI read and the git
+// lookups made by either, with the total.
 func DiscoverSessions(cache *SessionCache) ([]*model.Session, error) {
 	start := time.Now()
 	cache.mu.Lock()
 	cache.gitLookups, cache.gitSpent = 0, 0
 	cache.mu.Unlock()
 
-	ide, err := discoverIDESessions(cache)
+	var ide []*model.Session
+	var err error
+	if hasDaemon() {
+		ide = discoverDaemonSessions(cache)
+	} else {
+		ide, err = discoverIDESessions(cache)
+	}
 	ideDone := time.Now()
-	sessions := append(ide, DiscoverCLISessions(cache)...)
+	sessions := append([]*model.Session{}, ide...)
+	ideIDs := make(map[string]bool, len(ide))
+	for _, s := range ide {
+		ideIDs[s.SessionID] = true
+	}
+	for _, s := range DiscoverCLISessions(cache) {
+		if !ideIDs[s.SessionID] {
+			sessions = append(sessions, s)
+		}
+	}
 	if LogTimings {
 		cache.mu.Lock()
 		lookups, spent := cache.gitLookups, cache.gitSpent

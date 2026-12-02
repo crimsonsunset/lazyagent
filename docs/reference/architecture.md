@@ -20,7 +20,7 @@ lazyagent/
 │   ├── amp/                    # Amp CLI thread parsing and session discovery
 │   ├── claude/                 # Claude Code JSONL parsing, Desktop sidecar, session discovery
 │   ├── codex/                  # Codex CLI JSONL parsing and session discovery
-│   ├── cursor/                 # Cursor IDE session discovery from state.vscdb (SQLite)
+│   ├── cursor/                 # Cursor IDE session discovery: Molten daemon, else state.vscdb (SQLite)
 │   ├── grok/                   # Grok CLI session-directory parsing and discovery
 │   ├── kimi/                   # Kimi Code CLI session-directory parsing and discovery
 │   ├── kilo/                   # Kilo SQLite discovery wrapper
