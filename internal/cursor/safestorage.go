@@ -28,7 +28,7 @@ const (
 	keychainRetryAfter = 5 * time.Minute
 )
 
-// keychainPassword reads the safe-storage password; set per-OS in init (darwin:
+// keychainPassword reads the safe-storage password; set per-build in init (darwin+cgo:
 // Security.framework). Tests stub this var directly.
 var keychainPassword func() ([]byte, error)
 
