@@ -71,29 +71,33 @@ func fillTranscript(session *model.Session) error {
 
 	var messages []model.ConversationMessage
 	var tools []model.ToolCall
+	var userMessages, assistantMessages int
+	var lastFileWrite string
 	for rows.Next() {
 		var raw []byte
 		if err := rows.Scan(&raw); err != nil {
 			return err
 		}
-		applyPromptMessage(session, raw, &messages, &tools)
+		applyPromptMessage(raw, &messages, &tools, &userMessages, &assistantMessages, &lastFileWrite)
 	}
 	if err := rows.Err(); err != nil {
 		return err
 	}
 	session.RecentMessages = lastN(messages, detailMessages)
 	session.RecentTools = lastN(tools, detailTools)
-	session.TotalMessages = session.UserMessages + session.AssistantMessages
-	if n := len(session.RecentTools); n > 0 && session.Running {
-		session.CurrentTool = session.RecentTools[n-1].Name
+	session.UserMessages = userMessages
+	session.AssistantMessages = assistantMessages
+	session.TotalMessages = userMessages + assistantMessages
+	if lastFileWrite != "" {
+		session.LastFileWrite = lastFileWrite
 	}
 	return nil
 }
 
-// applyPromptMessage folds one stored message into the session's counters and
-// the running message and tool lists. System prompts, tool results and messages
-// that are not JSON (the first user turn can be plain context) are skipped.
-func applyPromptMessage(session *model.Session, raw []byte, messages *[]model.ConversationMessage, tools *[]model.ToolCall) {
+// applyPromptMessage folds one stored message into counters and the running
+// message and tool lists. System prompts, tool results and messages that are
+// not JSON (the first user turn can be plain context) are skipped.
+func applyPromptMessage(raw []byte, messages *[]model.ConversationMessage, tools *[]model.ToolCall, userMessages, assistantMessages *int, lastFileWrite *string) {
 	var msg promptMessage
 	if json.Unmarshal(raw, &msg) != nil || (msg.Role != "user" && msg.Role != "assistant") {
 		return
@@ -112,7 +116,7 @@ func applyPromptMessage(session *model.Session, raw []byte, messages *[]model.Co
 		case "tool-call":
 			*tools = append(*tools, model.ToolCall{Name: normalizeToolName(part.ToolName)})
 			if path := writtenPath(part); path != "" {
-				session.LastFileWrite = path
+				*lastFileWrite = path
 			}
 		}
 	}
@@ -120,9 +124,9 @@ func applyPromptMessage(session *model.Session, raw []byte, messages *[]model.Co
 		return
 	}
 	if msg.Role == "user" {
-		session.UserMessages++
+		*userMessages++
 	} else {
-		session.AssistantMessages++
+		*assistantMessages++
 	}
 	*messages = append(*messages, model.ConversationMessage{Role: msg.Role, Text: model.Truncate(text, model.MessageChars)})
 }
