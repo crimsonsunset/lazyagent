@@ -61,7 +61,10 @@ static OSStatus readGenericPassword(const char *service, const char *account, ch
 import "C"
 
 import (
+	"errors"
 	"fmt"
+	"sync"
+	"time"
 	"unsafe"
 )
 
@@ -69,9 +72,48 @@ func init() {
 	keychainPassword = keychainPasswordDarwin
 }
 
-// keychainPasswordDarwin reads the safe-storage password with SecItemCopyMatching
-// so macOS ties keychain access to lazyagent, not /usr/bin/security.
+type keychainResult struct {
+	password []byte
+	err      error
+}
+
+// keychainCall is the one SecItemCopyMatching in flight. It outlives a timed-out
+// wait so a pending "Always Allow" prompt is answered once, not stacked per poll.
+var (
+	keychainMu   sync.Mutex
+	keychainCall chan keychainResult
+)
+
+// keychainPasswordDarwin reads the safe-storage password, waiting at most
+// keychainTimeout. SecItemCopyMatching blocks until the user answers the
+// keychain prompt, which would otherwise hang every limits poll.
 func keychainPasswordDarwin() ([]byte, error) {
+	keychainMu.Lock()
+	if keychainCall == nil {
+		call := make(chan keychainResult, 1)
+		keychainCall = call
+		go func() {
+			password, err := readKeychainPassword()
+			call <- keychainResult{password, err}
+		}()
+	}
+	call := keychainCall
+	keychainMu.Unlock()
+
+	select {
+	case res := <-call:
+		keychainMu.Lock()
+		keychainCall = nil
+		keychainMu.Unlock()
+		return res.password, res.err
+	case <-time.After(keychainTimeout):
+		return nil, errors.New(`timed out waiting for the "Cursor Safe Storage" keychain prompt; click Always Allow for lazyagent`)
+	}
+}
+
+// readKeychainPassword reads the safe-storage password with SecItemCopyMatching
+// so macOS ties keychain access to lazyagent, not /usr/bin/security.
+func readKeychainPassword() ([]byte, error) {
 	service := C.CString(keychainService)
 	account := C.CString(keychainAccount)
 	defer C.free(unsafe.Pointer(service))
