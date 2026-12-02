@@ -74,22 +74,8 @@ type touchedSources struct {
 	places   map[string][]string
 }
 
-// readTouchedSources merges conversation-search.db (pre-Molten chats) with the
-// hook's branch map, and keeps the hook's places for chats with no branches.
-func readTouchedSources() (touchedSources, error) {
-	fromDB, err := touchedBranches()
-	if err != nil {
-		return touchedSources{}, err
-	}
-	fromHook, err := readHookMap(hookMapPath(branchesFile))
-	if err != nil {
-		return touchedSources{}, err
-	}
-	places, err := readHookMap(hookMapPath(placesFile))
-	if err != nil {
-		return touchedSources{}, err
-	}
-
+// mergeTouchedSources combines already-read branch and place maps.
+func mergeTouchedSources(fromDB, fromHook, places map[string][]string) touchedSources {
 	branches := make(map[string][]string, len(fromDB)+len(fromHook))
 	for id, list := range fromDB {
 		branches[id] = list
@@ -97,12 +83,16 @@ func readTouchedSources() (touchedSources, error) {
 	for id, list := range fromHook {
 		branches[id] = appendUnique(branches[id], list...)
 	}
-	for id := range places {
+	placesCopy := make(map[string][]string, len(places))
+	for id, list := range places {
+		placesCopy[id] = list
+	}
+	for id := range placesCopy {
 		if len(branches[id]) > 0 {
-			delete(places, id)
+			delete(placesCopy, id)
 		}
 	}
-	return touchedSources{branches: branches, places: places}, nil
+	return touchedSources{branches: branches, places: placesCopy}
 }
 
 // appendUnique appends each item to list unless list already holds it.

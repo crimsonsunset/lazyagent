@@ -2,7 +2,6 @@ package cursor
 
 import (
 	"bytes"
-	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/pbkdf2"
@@ -10,7 +9,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"os/exec"
 	"strings"
 	"sync"
 	"time"
@@ -30,16 +28,9 @@ const (
 	keychainRetryAfter = 5 * time.Minute
 )
 
-// keychainPassword reads the safe-storage password; a var so tests can stub it.
-var keychainPassword = func() ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), keychainTimeout)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, "security", "find-generic-password", "-w", "-s", keychainService, "-a", keychainAccount).Output()
-	if err != nil {
-		return nil, fmt.Errorf("read %q from the keychain (allow lazyagent with Always Allow): %w", keychainService, err)
-	}
-	return bytes.TrimRight(out, "\n"), nil
-}
+// keychainPassword reads the safe-storage password; set per-OS in init (darwin:
+// Security.framework). Tests stub this var directly.
+var keychainPassword func() ([]byte, error)
 
 // ponytail: the derived key and the last keychain failure are package state;
 // one process reads one keychain item. A failure is retried after

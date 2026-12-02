@@ -123,9 +123,36 @@ func touchedStamp() string {
 	return stamp
 }
 
-// touched returns readTouchedSources, re-reading only when a source has changed
-// since the last good read. A failed read keeps the last good result and is
-// retried on the next call.
+// loadTouchedSources re-reads each branch source independently. A source that
+// fails keeps its last good map; a source that never loaded successfully
+// contributes nothing until it reads cleanly once.
+func (c *SessionCache) loadTouchedSources() touchedSources {
+	fromDB, dbErr := touchedBranches()
+	fromHook, hookErr := readHookMap(hookMapPath(branchesFile))
+	places, placesErr := readHookMap(hookMapPath(placesFile))
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if dbErr == nil {
+		c.touchedFromDB, c.touchedDBHave = fromDB, true
+	} else if !c.touchedDBHave {
+		c.touchedFromDB = nil
+	}
+	if hookErr == nil {
+		c.touchedHookBr, c.touchedHookBrHave = fromHook, true
+	} else if !c.touchedHookBrHave {
+		c.touchedHookBr = nil
+	}
+	if placesErr == nil {
+		c.touchedHookPl, c.touchedHookPlHave = places, true
+	} else if !c.touchedHookPlHave {
+		c.touchedHookPl = nil
+	}
+	return mergeTouchedSources(c.touchedFromDB, c.touchedHookBr, c.touchedHookPl)
+}
+
+// touched returns merged touched sources, re-reading only when a source file
+// changed since the last successful refresh.
 func (c *SessionCache) touched() touchedSources {
 	stamp := touchedStamp()
 	c.mu.Lock()
@@ -135,10 +162,7 @@ func (c *SessionCache) touched() touchedSources {
 	if isFresh {
 		return cached
 	}
-	result, err := readTouchedSources()
-	if err != nil {
-		return cached
-	}
+	result := c.loadTouchedSources()
 	c.mu.Lock()
 	c.touchedSrc, c.touchedStamp, c.touchedLoaded = result, stamp, true
 	c.mu.Unlock()

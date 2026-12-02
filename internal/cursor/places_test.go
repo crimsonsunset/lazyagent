@@ -28,6 +28,7 @@ func writeHookMap(t *testing.T, home, name, body string) {
 func TestHookTouchedBranches(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	cwd := t.TempDir()
 	runGit(t, cwd, "init", "-b", "main")
 	runGit(t, cwd, "commit", "--allow-empty", "-m", "init")
@@ -48,5 +49,28 @@ func TestHookTouchedBranches(t *testing.T) {
 	}
 	if want := []string{"feat/place"}; !slices.Equal(got[1].TouchedBranches, want) {
 		t.Errorf("b touched = %v, want %v (current branch of its place)", got[1].TouchedBranches, want)
+	}
+}
+
+// TestHookTouchedBranchesIgnoresBadPlaces checks valid hook branches still load
+// when chat-places.json is malformed.
+func TestHookTouchedBranchesIgnoresBadPlaces(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	cwd := t.TempDir()
+	runGit(t, cwd, "init", "-b", "main")
+	runGit(t, cwd, "commit", "--allow-empty", "-m", "init")
+
+	writeHookMap(t, home, branchesFile, `{"z":{"feat/from-hook":1}}`)
+	dir := filepath.Join(home, ".cursor")
+	if err := os.WriteFile(filepath.Join(dir, placesFile), []byte("{not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	sessions := []*model.Session{{SessionID: "z", CWD: cwd, LastActivity: time.Now()}}
+	got := applyGitMeta(NewSessionCache(), sessions)
+	if want := []string{"feat/from-hook"}; !slices.Equal(got[0].TouchedBranches, want) {
+		t.Errorf("z touched = %v, want %v", got[0].TouchedBranches, want)
 	}
 }

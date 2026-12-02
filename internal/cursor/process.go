@@ -37,6 +37,12 @@ type SessionCache struct {
 	touchedSrc    touchedSources
 	touchedStamp  string
 	touchedLoaded bool
+	touchedFromDB map[string][]string
+	touchedHookBr map[string][]string
+	touchedHookPl map[string][]string
+	touchedDBHave     bool
+	touchedHookBrHave bool
+	touchedHookPlHave bool
 
 	// Git lookups made and time spent in them during the current discovery
 	// cycle, for LogTimings. Reset at the start of DiscoverSessions.
