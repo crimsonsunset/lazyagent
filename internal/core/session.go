@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/illegalstudio/lazyagent/internal/cursor"
 	"github.com/illegalstudio/lazyagent/internal/model"
 )
 
@@ -714,8 +715,18 @@ func (m *SessionManager) filterSessionsLocked(search string, filter ActivityKind
 	return visible
 }
 
-// SessionDetail returns the full detail view for a session.
+// SessionDetail returns the full detail view for a session. Molten Cursor
+// chats get their transcript filled in here, on demand, not on every list poll.
 func (m *SessionManager) SessionDetail(id string) *SessionDetailView {
+	view := m.sessionDetailView(id)
+	if view != nil {
+		cursor.EnrichDaemonDetail(&view.Session)
+	}
+	return view
+}
+
+// sessionDetailView builds the detail view from the already-listed session.
+func (m *SessionManager) sessionDetailView(id string) *SessionDetailView {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	for _, s := range m.sessions {
