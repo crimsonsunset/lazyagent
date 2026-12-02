@@ -122,8 +122,10 @@ func daemonClient(socket string) *http.Client {
 }
 
 // listDaemonSessions pages ListSessions (newest first, top-level chats, no
-// archived ones) until a page is short or reaches past cutoff, and returns
-// the rows updated after cutoff.
+// archived ones) to the end and returns the rows updated after cutoff plus
+// every pinned row, however old. ListSessions has no pinned-only filter.
+// ponytail: reads the whole non-archived list each cycle (~730 rows, 4 pages,
+// ~13 ms on Gondor, Dec 2026); stop at cutoff and cache old pins if it grows.
 func listDaemonSessions(cutoff time.Time) ([]daemonRow, error) {
 	httpClient := daemonClient(daemonSocket())
 	var rows []daemonRow
@@ -134,10 +136,9 @@ func listDaemonSessions(cutoff time.Time) ([]daemonRow, error) {
 			return nil, err
 		}
 		for _, row := range page {
-			if !row.UpdatedAt.After(cutoff) {
-				return rows, nil
+			if row.UpdatedAt.After(cutoff) || pinnedAt(row) > 0 {
+				rows = append(rows, row)
 			}
-			rows = append(rows, row)
 		}
 		if len(page) < daemonPageSize {
 			return rows, nil
@@ -197,6 +198,15 @@ func daemonSession(row daemonRow) *model.Session {
 	return session
 }
 
+// pinnedAt returns when a row was pinned in ms, or 0 when it is not pinned.
+func pinnedAt(row daemonRow) int64 {
+	at, err := strconv.ParseInt(row.Marks.PinnedAtMs, 10, 64)
+	if err != nil {
+		return 0
+	}
+	return at
+}
+
 // pinnedIDs returns the ids of pinned rows, oldest pin first (the order
 // state.vscdb's cursor/pinnedComposers kept).
 func pinnedIDs(rows []daemonRow) []string {
@@ -206,7 +216,7 @@ func pinnedIDs(rows []daemonRow) []string {
 	}
 	var pins []pin
 	for _, row := range rows {
-		if at, err := strconv.ParseInt(row.Marks.PinnedAtMs, 10, 64); err == nil && at > 0 {
+		if at := pinnedAt(row); at > 0 {
 			pins = append(pins, pin{row.SessionID, at})
 		}
 	}

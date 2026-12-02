@@ -34,9 +34,8 @@ type SessionCache struct {
 
 	// Git metadata, refreshed on its own schedule (see applyGitMeta).
 	gitByCWD      map[string]cachedWorktree
-	touchedByID   map[string][]string
-	touchedMtime  time.Time
-	touchedSize   int64
+	touchedSrc    touchedSources
+	touchedStamp  string
 	touchedLoaded bool
 
 	// Git lookups made and time spent in them during the current discovery
