@@ -28,6 +28,11 @@ const (
 	keychainRetryAfter = 5 * time.Minute
 )
 
+// errKeychainPromptPending is returned when the native keychain read is still
+// blocked on a prompt after keychainTimeout. Do not cache it in safeStorageKey:
+// the read may succeed moments later while keychainCall stays in flight.
+var errKeychainPromptPending = errors.New(`timed out waiting for the "Cursor Safe Storage" keychain prompt; click Always Allow for lazyagent`)
+
 // keychainPassword reads the safe-storage password; set per-build in init (darwin+cgo:
 // Security.framework). Tests stub this var directly.
 var keychainPassword func() ([]byte, error)
@@ -56,7 +61,9 @@ func safeStorageKey() ([]byte, error) {
 	}
 	password, err := keychainPassword()
 	if err != nil {
-		safeKeyErr, safeKeyFailed = err, time.Now()
+		if !errors.Is(err, errKeychainPromptPending) {
+			safeKeyErr, safeKeyFailed = err, time.Now()
+		}
 		return nil, err
 	}
 	key, err := pbkdf2.Key(sha1.New, string(password), []byte("saltysalt"), 1003, 16)

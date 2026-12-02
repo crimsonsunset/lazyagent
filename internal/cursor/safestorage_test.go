@@ -8,8 +8,10 @@ import (
 	"crypto/sha1"
 	"database/sql"
 	"encoding/base64"
+	"errors"
 	"path/filepath"
 	"testing"
+	"time"
 
 	_ "modernc.org/sqlite"
 )
@@ -37,6 +39,35 @@ func wrapSafeStorage(t *testing.T, password, token, version string) string {
 	ciphertext := make([]byte, len(plaintext))
 	cipher.NewCBCEncrypter(block, bytes.Repeat([]byte(" "), aes.BlockSize)).CryptBlocks(ciphertext, plaintext)
 	return safeStoragePrefix + base64.StdEncoding.EncodeToString(append([]byte(version), ciphertext...))
+}
+
+// TestSafeStorageKeyDoesNotCacheKeychainPromptPending retries immediately after
+// a prompt wait timeout instead of honoring keychainRetryAfter.
+func TestSafeStorageKeyDoesNotCacheKeychainPromptPending(t *testing.T) {
+	prev := keychainPassword
+	safeKey, safeKeyErr, safeKeyFailed = nil, nil, time.Time{}
+	t.Cleanup(func() {
+		keychainPassword = prev
+		safeKey, safeKeyErr = nil, nil
+	})
+
+	var calls int
+	keychainPassword = func() ([]byte, error) {
+		calls++
+		if calls == 1 {
+			return nil, errKeychainPromptPending
+		}
+		return []byte("secret"), nil
+	}
+	if _, err := safeStorageKey(); !errors.Is(err, errKeychainPromptPending) {
+		t.Fatalf("first safeStorageKey: %v", err)
+	}
+	if _, err := safeStorageKey(); err != nil {
+		t.Fatalf("second safeStorageKey: %v", err)
+	}
+	if calls != 2 {
+		t.Fatalf("keychainPassword calls = %d, want 2", calls)
+	}
 }
 
 // TestDecodeAccessToken checks a token wrapped the way Electron safeStorage

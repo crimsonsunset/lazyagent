@@ -61,7 +61,6 @@ static OSStatus readGenericPassword(const char *service, const char *account, ch
 import "C"
 
 import (
-	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -107,7 +106,7 @@ func keychainPasswordDarwin() ([]byte, error) {
 		keychainMu.Unlock()
 		return res.password, res.err
 	case <-time.After(keychainTimeout):
-		return nil, errors.New(`timed out waiting for the "Cursor Safe Storage" keychain prompt; click Always Allow for lazyagent`)
+		return nil, errKeychainPromptPending
 	}
 }
 
