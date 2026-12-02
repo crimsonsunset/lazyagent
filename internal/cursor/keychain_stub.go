@@ -1,4 +1,4 @@
-//go:build !darwin
+//go:build !darwin || !cgo
 
 package cursor
 
@@ -7,15 +7,15 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
-	"time"
 )
 
 func init() {
 	keychainPassword = keychainPasswordExec
 }
 
-// keychainPasswordExec uses the security CLI where the Security framework is
-// unavailable (non-macOS builds still compile for CI).
+// keychainPasswordExec uses the security CLI where the Security framework call
+// is not compiled in (non-macOS, or the CGO_ENABLED=0 darwin-cli build). On
+// macOS the keychain then trusts /usr/bin/security, not lazyagent.
 func keychainPasswordExec() ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), keychainTimeout)
 	defer cancel()
