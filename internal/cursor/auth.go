@@ -35,9 +35,15 @@ func ReadAuth() (accessToken string, ok bool, err error) {
 }
 
 // PinnedIDs returns the chat ids pinned in Cursor's Agents window, in the
-// order they were pinned (ItemTable cursor/pinnedComposers). Nil when Cursor
-// isn't installed or nothing is pinned.
-func PinnedIDs() []string { return pinnedIDsAt(pinsDBPath()) }
+// order they were pinned: from the Molten daemon's last read when its socket
+// exists, else from ItemTable cursor/pinnedComposers. Nil when Cursor isn't
+// installed or nothing is pinned.
+func PinnedIDs() []string {
+	if hasDaemon() {
+		return daemonPinnedIDs()
+	}
+	return pinnedIDsAt(pinsDBPath())
+}
 
 // pinnedIDsAt reads the pinned chat ids from the state.vscdb at path.
 func pinnedIDsAt(path string) []string {
